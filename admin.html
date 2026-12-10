@@ -1,0 +1,295 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sherina Studio | Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root {
+  --bg:#f7f5f0; --white:#fff; --ink:#282720;
+  --muted:#89877e; --line:#e9e5dc; --accent:#a69d88;
+}
+* {box-sizing:border-box}
+body {
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:Arial,sans-serif;
+}
+button,input {font:inherit}
+button {
+  cursor:pointer;border:0;border-radius:8px;
+  padding:12px 18px;background:var(--ink);color:white;
+}
+input {
+  width:100%;padding:13px;border:1px solid var(--line);
+  border-radius:8px;background:white;margin:8px 0 16px;
+}
+.login {
+  max-width:410px;margin:12vh auto;padding:36px;
+  background:white;border:1px solid var(--line);border-radius:16px;
+}
+.login h1 {letter-spacing:2px;font-size:24px}
+.small {color:var(--muted);font-size:13px}
+#dashboard {display:none}
+header {
+  background:white;border-bottom:1px solid var(--line);
+  padding:20px 5%;display:flex;justify-content:space-between;
+  align-items:center;
+}
+.brand {font-weight:bold;letter-spacing:2px}
+main {max-width:1100px;margin:40px auto;padding:0 22px}
+.welcome {margin-bottom:30px}
+.welcome h1 {font-size:32px;margin-bottom:8px}
+.tabs {display:flex;gap:10px;flex-wrap:wrap;margin-bottom:25px}
+.tabs button {background:white;color:var(--ink);border:1px solid var(--line)}
+.tabs button.active {background:var(--ink);color:white}
+.panel {
+  background:white;border:1px solid var(--line);
+  border-radius:14px;padding:25px;margin-bottom:22px;
+}
+.drop {
+  border:1px dashed #bbb4a5;padding:30px;
+  text-align:center;border-radius:12px;
+}
+.gallery {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));
+  gap:16px;margin-top:20px;
+}
+.item {border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.item img,.item video {
+  width:100%;height:180px;object-fit:cover;background:#eee;
+}
+.item p {padding:0 12px;font-size:12px;word-break:break-all}
+.notice {font-size:13px;color:var(--muted);margin-top:15px}
+.hidden {display:none!important}
+@media(max-width:600px) {
+  header {padding:16px}
+  main {margin:25px auto}
+  .login {margin:8vh 18px}
+}
+</style>
+</head>
+<body>
+
+<section class="login" id="login">
+  <div class="small">SHERINA STUDIO · PRIVATE ACCESS</div>
+  <h1>Welcome back.</h1>
+  <p class="small">Sign in to manage your UGC portfolio.</p>
+
+  <form id="loginForm">
+    <label>Email address</label>
+    <input id="email" type="email" required placeholder="Your admin email">
+    <label>Password</label>
+    <input id="password" type="password" required placeholder="Your password">
+    <button style="width:100%">Sign in →</button>
+  </form>
+  <p id="loginMessage" class="notice"></p>
+</section>
+
+<div id="dashboard">
+  <header>
+    <div class="brand">SHERINA. / STUDIO</div>
+    <button id="logout">Log out</button>
+  </header>
+
+  <main>
+    <div class="welcome">
+      <div class="small">CONTENT MANAGEMENT SYSTEM · 2026</div>
+      <h1>Good to see you, Sherina.</h1>
+      <p class="small">Manage your portfolio content in one place.</p>
+    </div>
+
+    <div class="tabs">
+      <button class="active" data-tab="overview">Overview</button>
+      <button data-tab="media">Media Library</button>
+    </div>
+
+    <section id="overview" class="panel">
+      <div class="small">YOUR WORKSPACE</div>
+      <h2>Welcome to your admin dashboard.</h2>
+      <p class="small">Your private workspace is ready.</p>
+      <p id="mediaCount">Loading media...</p>
+      <button onclick="showTab('media')">Manage media →</button>
+    </section>
+
+    <section id="media" class="panel hidden">
+      <div class="small">CONTENT MANAGEMENT</div>
+      <h2>Media Library</h2>
+      <p class="small">Upload photos and videos for your portfolio.</p>
+
+      <div class="drop">
+        <input id="mediaFile" type="file"
+          accept="image/*,video/*" multiple>
+        <button id="uploadButton">Upload selected files ↑</button>
+        <p class="notice">Supported: JPG, PNG, WEBP, MP4 and other browser-supported media.</p>
+      </div>
+
+      <p id="uploadMessage" class="notice"></p>
+      <h3>Your uploaded media</h3>
+      <div id="gallery" class="gallery"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const SUPABASE_URL = "https://oizpmvmvfbfkmdyvnxbz.supabase.co";
+const SUPABASE_KEY = ": sb_publishable_A_HhLPhnxTmtI0Fy61eDCg_-9ADZ98V";
+const BUCKET = "portfolio-media";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL, SUPABASE_KEY
+);
+
+const $ = id => document.getElementById(id);
+
+function message(id, text) {
+  $(id).textContent = text;
+}
+
+function showTab(name) {
+  document.querySelectorAll("main section").forEach(s => {
+    s.classList.toggle("hidden", s.id !== name);
+  });
+  document.querySelectorAll(".tabs button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  if(name === "media") loadMedia();
+}
+
+document.querySelectorAll(".tabs button").forEach(b => {
+  b.addEventListener("click", () => showTab(b.dataset.tab));
+});
+
+async function checkAdmin(user) {
+  const {data, error} = await db
+    .from("admin_users")
+    .select("is_admin")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if(error) throw error;
+  if(!data || data.is_admin !== true) {
+    await db.auth.signOut();
+    throw new Error("This account is not authorized as an admin.");
+  }
+}
+
+async function enterDashboard(user) {
+  try {
+    await checkAdmin(user);
+    $("login").classList.add("hidden");
+    $("dashboard").style.display = "block";
+    showTab("overview");
+  } catch(e) {
+    message("loginMessage", e.message);
+  }
+}
+
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  message("loginMessage","Signing in...");
+
+  const {data,error} = await db.auth.signInWithPassword({
+    email:$("email").value.trim(),
+    password:$("password").value
+  });
+
+  if(error) {
+    message("loginMessage",error.message);
+    return;
+  }
+  await enterDashboard(data.user);
+});
+
+$("logout").addEventListener("click", async () => {
+  await db.auth.signOut();
+  location.reload();
+});
+
+async function loadMedia() {
+  const gallery = $("gallery");
+  gallery.innerHTML = "Loading...";
+
+  const {data,error} = await db.storage
+    .from(BUCKET)
+    .list("",{limit:100,sortBy:{column:"created_at",order:"desc"}});
+
+  if(error) {
+    gallery.textContent = error.message;
+    return;
+  }
+
+  const files = (data || []).filter(f => f.name);
+  $("mediaCount").textContent = files.length + " uploaded media files";
+  gallery.innerHTML = "";
+
+  if(!files.length) {
+    gallery.textContent = "No media uploaded yet.";
+    return;
+  }
+
+  for(const file of files) {
+    const path = file.name;
+    const {data:signed,error:signedError} = await db.storage
+      .from(BUCKET).createSignedUrl(path,3600);
+
+    if(signedError) continue;
+
+    const url = signed.signedUrl;
+    const isVideo = /\.(mp4|mov|webm)$/i.test(path);
+    const card = document.createElement("div");
+    card.className = "item";
+
+    const preview = document.createElement(isVideo ? "video" : "img");
+    preview.src = url;
+    if(isVideo) preview.controls = true;
+
+    const name = document.createElement("p");
+    name.textContent = path;
+
+    card.append(preview,name);
+    gallery.append(card);
+  }
+}
+
+$("uploadButton").addEventListener("click", async () => {
+  const files = $("mediaFile").files;
+  if(!files.length) {
+    message("uploadMessage","Please select at least one file.");
+    return;
+  }
+
+  $("uploadButton").disabled = true;
+
+  for(const file of files) {
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g,"-");
+    const path = Date.now() + "-" + crypto.randomUUID() + "-" + safeName;
+
+    const {error} = await db.storage
+      .from(BUCKET).upload(path,file,{upsert:false});
+
+    if(error) {
+      message("uploadMessage","Upload failed: " + error.message);
+      $("uploadButton").disabled = false;
+      return;
+    }
+  }
+
+  message("uploadMessage","Upload successful!");
+  $("mediaFile").value = "";
+  $("uploadButton").disabled = false;
+  await loadMedia();
+});
+
+(async () => {
+  const {data,error} = await db.auth.getSession();
+  if(error) {
+    message("loginMessage",error.message);
+    return;
+  }
+  if(data.session) await enterDashboard(data.session.user);
+})();
+</script>
+</body>
+</html>
